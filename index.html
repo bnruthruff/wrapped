@@ -59,6 +59,16 @@
   ul.awards li b { display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; opacity:.8; margin-bottom:2px; }
   .btn { margin-top:26px; padding:15px 22px; border:0; border-radius:999px; font-size:17px; font-weight:800; cursor:pointer;
     background:#fff; color:#111; position:relative; z-index:7; }
+
+  /* desktop: show the story as a centred phone-sized card */
+  @media (min-width:700px) {
+    .story { inset:24px auto; left:50%; transform:translateX(-50%);
+      width:min(440px, calc((100vh - 48px) * .5625)); min-width:360px;
+      border-radius:28px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.55); }
+    .big  { font-size:112px; }
+    .huge { font-size:76px; }
+    .lead { font-size:30px; }
+  }
 </style>
 </head>
 <body>
