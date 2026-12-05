@@ -76,6 +76,23 @@
   .btn { margin-top:26px; padding:15px 22px; border:0; border-radius:999px; font-size:17px; font-weight:800; cursor:pointer;
     background:#fff; color:#111; position:relative; z-index:7; }
 
+  .names button.group { grid-column:1 / -1; background:rgba(125,255,196,.18); color:#7dffc4; }
+  .btn.ghost { background:rgba(255,255,255,.16); color:#fff; margin-top:12px; }
+  /* centre content but let tall slides scroll from the top instead of being cut off */
+  .slide { justify-content:flex-start; }
+  .slide > :first-child { margin-top:auto; }
+  .slide > :last-child  { margin-bottom:auto; }
+  @media (max-height:720px) and (max-width:899px) {
+    .slide { padding-top:58px; padding-bottom:28px; }
+    .chart { gap:5px; }
+    ul.awards { gap:7px; } ul.awards li { padding:9px 14px; font-size:15px; }
+    .lead { font-size:clamp(22px,6.2vw,30px); }
+  }
+  .heat { display:grid; grid-template-columns:52px repeat(8,1fr); gap:3px; margin-top:16px; width:100%;
+    font-size:11px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .heat span { aspect-ratio:1; display:flex; align-items:center; justify-content:center; border-radius:6px; }
+  .heat span.h { aspect-ratio:auto; background:none; justify-content:flex-start; opacity:.85; overflow:hidden; }
+  .heat span.c { justify-content:center; padding-bottom:2px; }
   svg.haha { width:2em; height:2em; vertical-align:-.6em; }
   .foot svg.haha { width:2.6em; height:2.6em; vertical-align:-.9em; margin:0 2px; }
 
@@ -102,6 +119,8 @@
     ul.awards li { font-size:clamp(16px, 2.1vh, 21px); padding:16px 20px; }
     ul.awards li:last-child:nth-child(odd) { grid-column:1 / -1; }
     .btn { font-size:19px; padding:16px 28px; }
+    .heat { width:min(640px, 100%); font-size:clamp(12px, 1.7vh, 16px); grid-template-columns:84px repeat(8,1fr); }
+    .heat span:not(.h) { aspect-ratio:auto; height:clamp(28px, 4.6vh, 52px); }
   }
 </style>
 </head>
@@ -124,6 +143,8 @@ const M = [
   /* Yuval  */ [ 37, 21,  7,118,  7, 16,  0,  1],
   /* Zach   */ [ 11,  6,  1,  7,  8,  5,  6,  0]
 ];
+// Messages sent (all time), same order as N. Dennis = both accounts (2,310 + 982).
+const MSG = [1109, 593, 337, 3292, 660, 259, 1642, 166];
 
 /* ------------------------------ maths ------------------------------ */
 const n = N.length;
@@ -136,6 +157,23 @@ const TOTAL    = sum(M.map(sum));
 // (self-hahas ignored). A haha from someone who rarely hahas is worth more than one from a haha machine.
 const weighted = j => sum(M.map((r,i)=> i===j ? 0 : (givenOth(i) ? r[j]/givenOth(i) : 0)));
 const W = N.map((_,j)=>weighted(j));
+
+// Hit rate: hahas earned per message sent.
+const PERMSG = N.map((_,j)=> MSG[j] ? recv(j)/MSG[j] : 0);
+
+// Haha Rank (works like PageRank): your score is fed by the people who haha you,
+// in proportion to how much of their hahas go to you, AND by how high THEY rank.
+// So a haha from someone the group finds funny is worth more. Scores add up to 100%.
+const PR = (() => {
+  const d = 0.85; let p = N.map(()=>1/n);
+  for (let it=0; it<100; it++) {
+    p = N.map((_,j)=> (1-d)/n + d*sum(N.map((_,i)=> i===j || !givenOth(i) ? 0 : p[i]*M[i][j]/givenOth(i))));
+    const s = sum(p); p = p.map(v=>v/s);
+  }
+  return p;
+})();
+// How much of j's Haha Rank came from i
+const prFrom = (i,j) => i===j || !givenOth(i) ? 0 : 0.85*PR[i]*M[i][j]/givenOth(i);
 
 const rankOf = (arr,i) => 1 + arr.filter(v=>v>arr[i]).length;
 const ord = k => k + (["th","st","nd","rd"][(k%100>>3^1&&k%10<4)?k%10:0]);
@@ -206,38 +244,117 @@ function slidesFor(i){
        <div class="sub">Most evenly matched pair for you.</div>`);
 
   // 7 weighted (stratified by how many hahas the giver hands out)
-  const order = N.map((_,k)=>k).sort((a,b)=>W[b]-W[a]);
-  const maxW = Math.max(...W);
   const best = argmax(n, k=>givenOth(k)? M[k][i]/givenOth(k) : 0, i);
-  const rows = order.map(k=>`<div class="row ${k===i?"me":""}"><span>${N[k]}</span>
-      <span class="track"><span class="fill" style="display:block;width:${100*W[k]/maxW}%"></span></span>
-      <span class="v">${W[k].toFixed(2)}</span></div>`).join("");
   add(`<div class="kicker">Haha value</div>
        <div class="lead">Every friend gets <b>one point</b> to give out, split by who they haha. A haha from someone who rarely laughs counts for more.</div>
        <div class="big" style="font-size:clamp(56px,18vw,100px);margin-top:10px">${W[i].toFixed(2)}</div>
        <div class="sub" style="margin-top:6px">out of ${n-1} possible — <b>${ord(rankOf(W,i))}</b> in the group. Biggest slice: <b>${pct(M[best][i], givenOth(best))}%</b> of ${N[best]}'s point.</div>
-       <div class="chart">${rows}</div>`);
+       ${chart(W, v=>v.toFixed(2), i)}`);
 
-  // 8 group awards + total
-  const pairs = []; for(let a=0;a<n;a++) for(let b=a+1;b<n;b++) pairs.push([a,b,M[a][b]+M[b][a]]);
-  pairs.sort((x,y)=>y[2]-x[2]);
-  const selfClub = N.filter((_,k)=>M[k][k]>0);
-  const top = (f2)=>N[argmax(n,f2,-1)];
-  add(`<div class="kicker">Group awards</div>
-       <ul class="awards">
-         <li><b>Most hahas given</b>${top(given)}</li>
-         <li><b>Most hahas earned</b>${top(recv)}</li>
-         <li><b>Highest-value hahas</b>${top(k=>W[k])} (${Math.max(...W).toFixed(2)} pts)</li>
-         <li><b>Duo of the chat</b>${N[pairs[0][0]]} &amp; ${N[pairs[0][1]]} — ${pairs[0][2]} hahas back and forth</li>
-         <li><b>Self-haha club</b>${selfClub.join(" &amp; ")} (once each)</li>
-       </ul>`);
+  // 8 Haha Rank (PageRank-style)
+  const src = argmax(n, k=>prFrom(k,i), i);
+  add(`<div class="kicker">Haha Rank</div>
+       <div class="lead">Works like PageRank: a haha from someone the group finds funny counts for more.</div>
+       <div class="big" style="font-size:clamp(56px,18vw,100px);margin-top:10px">${(100*PR[i]).toFixed(1)}%</div>
+       <div class="sub" style="margin-top:6px">of the group's laugh power — <b>${ord(rankOf(PR,i))}</b> of ${n}. Your heaviest hahas came from <b>${N[src]}</b>.</div>
+       ${chart(PR, v=>(100*v).toFixed(1)+"%", i)}`);
 
-  // 9 outro
+  // 9 group awards
+  add(awardsHTML());
+
+  // 10 outro
   add(`<div class="kicker">That's a wrap</div>
        <div class="big">${fmt(TOTAL)}</div>
        <div class="lead">hahas in total.</div>
        <div class="sub">Thanks for being funny, ${me}.</div>
-       <button class="btn" onclick="go('')">See another friend</button>`);
+       <button class="btn" onclick="go('')">See another friend</button>
+       <button class="btn ghost" onclick="go('Group')">See the whole group</button>`);
+  return S;
+}
+
+/* ranked bar chart; hi = index to highlight (-1 for none) */
+function chart(vals, show, hi){
+  const order = N.map((_,k)=>k).sort((a,b)=>vals[b]-vals[a]);
+  const mx = Math.max(...vals) || 1;
+  return `<div class="chart">${order.map(k=>`<div class="row ${k===hi?"me":""}"><span>${N[k]}</span>
+      <span class="track"><span class="fill" style="display:block;width:${100*vals[k]/mx}%"></span></span>
+      <span class="v">${show(vals[k])}</span></div>`).join("")}</div>`;
+}
+
+function pairsSorted(){
+  const P = []; for(let a=0;a<n;a++) for(let b=a+1;b<n;b++) P.push([a,b,M[a][b]+M[b][a]]);
+  return P.sort((x,y)=>y[2]-x[2]);
+}
+
+function awardsHTML(){
+  const pairs = pairsSorted();
+  const selfClub = N.filter((_,k)=>M[k][k]>0);
+  const top = f2 => argmax(n,f2,-1);
+  const pm = top(k=>PERMSG[k]), hr = top(k=>PR[k]);
+  return `<div class="kicker">Group awards</div>
+       <ul class="awards">
+         <li><b>Most hahas given</b>${N[top(given)]}</li>
+         <li><b>Most hahas earned</b>${N[top(recv)]}</li>
+         <li><b>Funniest per message</b>${N[pm]} (${PERMSG[pm].toFixed(2)} hahas a message)</li>
+         <li><b>Top Haha Rank</b>${N[hr]} (${(100*PR[hr]).toFixed(1)}%)</li>
+         <li><b>Highest-value hahas</b>${N[top(k=>W[k])]} (${Math.max(...W).toFixed(2)} pts)</li>
+         <li><b>Duo of the chat</b>${N[pairs[0][0]]} &amp; ${N[pairs[0][1]]} — ${pairs[0][2]} hahas back and forth</li>
+         <li><b>Self-haha club</b>${selfClub.join(" &amp; ")} (once each)</li>
+       </ul>`;
+}
+
+/* ------------------------------ whole-group story ------------------------------ */
+function groupSlides(){
+  const S = [];
+  const add = html => S.push({ bg: BGS[S.length % BGS.length], html });
+  const msgs = sum(MSG);
+
+  add(`<div class="kicker">Group Chat Wrapped</div>
+       <div class="huge">The group,</div>
+       <div class="lead">here's how you all laughed.</div>
+       <div class="sub"><b>${fmt(TOTAL)}</b> hahas on <b>${fmt(msgs)}</b> messages — about <b>1 in ${Math.round(msgs/TOTAL)}</b> messages got a haha. ${HAHA}</div>`);
+
+  add(`<div class="kicker">Most hahas earned</div>
+       <div class="lead">Who the group laughed at most.</div>
+       ${chart(N.map((_,k)=>recv(k)), fmt, -1)}`);
+
+  add(`<div class="kicker">Most hahas given</div>
+       <div class="lead">Who hands out the most hahas.</div>
+       ${chart(N.map((_,k)=>given(k)), fmt, -1)}`);
+
+  add(`<div class="kicker">Hit rate</div>
+       <div class="lead">Hahas earned per message sent. Less talking, more laughing.</div>
+       ${chart(PERMSG, v=>v.toFixed(2), -1)}
+       <div class="sub">Messages sent: ${N.map((x,k)=>`${x} ${fmt(MSG[k])}`).join(" · ")}</div>`);
+
+  add(`<div class="kicker">Haha Rank</div>
+       <div class="lead">Works like PageRank: a haha from someone the group finds funny counts for more. Adds up to 100%.</div>
+       ${chart(PR, v=>(100*v).toFixed(1)+"%", -1)}`);
+
+  add(`<div class="kicker">Haha value</div>
+       <div class="lead">Everyone gets one point to give out, split by who they haha. A haha from someone who rarely laughs counts for more.</div>
+       ${chart(W, v=>v.toFixed(2), -1)}`);
+
+  const mx = Math.max(...M.flat());
+  const ab = x => x.slice(0,3);
+  add(`<div class="kicker">Who → whom</div>
+       <div class="lead">Every haha in the chat. Each row is who laughed, each column who they laughed at.</div>
+       <div class="heat"><span class="h"></span>${N.map(x=>`<span class="h c">${ab(x)}</span>`).join("")}
+         ${M.map((r,a)=>`<span class="h">${N[a]}</span>${r.map((v,b)=>`<span style="background:rgba(255,255,255,${a===b?0.04:(0.08+0.8*v/mx).toFixed(2)});color:${v/mx>0.45?"#111":"#fff"}">${a===b?"–":v}</span>`).join("")}`).join("")}
+       </div>`);
+
+  const P = pairsSorted().slice(0,3);
+  add(`<div class="kicker">Top duos</div>
+       <ul class="awards">${P.map((p,k)=>`<li><b>#${k+1}</b>${N[p[0]]} &amp; ${N[p[1]]} — ${p[2]} hahas
+         <span style="opacity:.75">(${M[p[0]][p[1]]} → / ← ${M[p[1]][p[0]]})</span></li>`).join("")}</ul>`);
+
+  add(awardsHTML());
+
+  add(`<div class="kicker">That's a wrap</div>
+       <div class="big">${fmt(TOTAL)}</div>
+       <div class="lead">hahas in total.</div>
+       <div class="sub">Now go see your own.</div>
+       <button class="btn" onclick="go('')">Pick a name</button>`);
   return S;
 }
 
@@ -252,7 +369,8 @@ if (typeof document !== "undefined") {
     app.innerHTML = `<div class="landing">
       <h1>Group Chat<br><span>Wrapped</span></h1>
       <p>Who laughed at who? Tap your name.</p>
-      <div class="names">${N.map(x=>`<button onclick="go('${x}')">${x}</button>`).join("")}</div>
+      <div class="names">${N.map(x=>`<button onclick="go('${x}')">${x}</button>`).join("")}
+        <button class="group" onclick="go('Group')">The whole group</button></div>
       <div class="foot">based on ${HAHA} haha reactions</div></div>`;
   }
 
@@ -269,6 +387,7 @@ if (typeof document !== "undefined") {
 
   function route(){
     const raw = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+    if (raw === "group") { slides = groupSlides(); idx = 0; return draw(); }
     const i = N.findIndex(x=>x.toLowerCase()===raw);
     if (i<0) return landing();
     slides = slidesFor(i); idx = 0; draw();
